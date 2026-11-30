@@ -1,14 +1,25 @@
 import { useTranslation } from "react-i18next";
 import React, { useState, useEffect } from "react";
-import { Server, Plus, Search, X, Layers, FileCode, Globe, Settings, ArrowUp, ArrowDown, Copy, Trash2, Folder, FolderOpen, Sun, Moon, Shield, Download } from "lucide-react";
+import { createPortal } from "react-dom";
+import { Server, Plus, Search, X, ArrowUpDown, Pin, RotateCcw, Check, ArrowUp, ArrowDown, Copy, Trash2, Folder, FolderOpen, Sun, Moon, Shield, Download } from "lucide-react";
 import { Tunnel, GroupDivider, TunnelRuntimeStatus, TunnelState } from "@/types/tunnel";
 import { PlatformIcon } from "@/components/ui/PlatformIcon";
 import { StatusIndicator } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
 import { ScrollFadeContainer } from "@/components/ui/ScrollFadeContainer";
 import { cn } from "@/lib/utils";
-import { handleWindowDragOrMaximize, isMacOS } from "@/lib/window";
-const DND_TUNNEL_MIME = "application/x-tunnelflow-tunnel";
+import {
+  DEFAULT_SIDEBAR_VIEW_CONFIG,
+  GroupByMode,
+  SidebarViewConfig,
+  SortByMode,
+  getSmartGroupDescriptor,
+  hasActiveViewModifiers,
+  isManualReorderAllowed,
+  isTunnelPinned,
+  loadSidebarViewConfig,
+  saveSidebarViewConfig,
+  sortTunnels,
+} from "@/lib/sidebarView";
 interface SidebarProps {
   tunnels: Tunnel[];
   groups: GroupDivider[];
@@ -99,6 +110,21 @@ export function Sidebar({
     y: number;
     tunnelId: string;
   } | null>(null);
+  const [viewConfig, setViewConfig] = useState<SidebarViewConfig>(() => loadSidebarViewConfig());
+  const [viewPopoverPos, setViewPopoverPos] = useState<{
+    top: number;
+    left: number;
+  } | null>(null);
+  const viewButtonRef = React.useRef<HTMLButtonElement>(null);
+  const viewPopoverRef = React.useRef<HTMLDivElement>(null);
+
+  const updateViewConfig = (updater: (prev: SidebarViewConfig) => SidebarViewConfig) => {
+    setViewConfig(prev => {
+      const next = updater(prev);
+      saveSidebarViewConfig(next);
+      return next;
+    });
+  };
 
   // Unmount cleanup to prevent zombie listeners and stuck styles
   useEffect(() => {
@@ -187,6 +213,30 @@ export function Sidebar({
     document.addEventListener("click", handleCloseMenu);
     return () => document.removeEventListener("click", handleCloseMenu);
   }, []);
+  useEffect(() => {
+    if (!viewPopoverPos) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        viewPopoverRef.current?.contains(target) ||
+        viewButtonRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setViewPopoverPos(null);
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setViewPopoverPos(null);
+      }
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [viewPopoverPos]);
   const toggleGroupCollapse = (groupName: string) => {
     setCollapsedGroups(prev => ({
       ...prev,
@@ -208,45 +258,120 @@ export function Sidebar({
   const generalConfig = filteredTunnels.find(t => t.is_general_config);
   const regularTunnels = filteredTunnels.filter(t => !t.is_general_config);
   const UNGROUPED_DROP_KEY = "__INTERNAL_UNGROUPED__";
+  const PINNED_GROUP_KEY = "__INTERNAL_PINNED__";
 
-  // Group regular tunnels
-  const groupsMap = new Map<string, {
-    name: string;
-    items: Tunnel[];
-  }>();
-  const ungrouped: Tunnel[] = [];
-  groups.forEach(g => {
-    if (!groupsMap.has(g.title)) {
-      groupsMap.set(g.title, {
-        name: g.title,
-        items: []
-      });
-    }
-  });
-  regularTunnels.forEach(t => {
-    if (t.group) {
-      if (!groupsMap.has(t.group)) {
-        groupsMap.set(t.group, {
-          name: t.group,
-          items: []
-        });
-      }
-      groupsMap.get(t.group)!.items.push(t);
-    } else {
-      ungrouped.push(t);
-    }
-  });
+  const manualReorderAllowed = isManualReorderAllowed(viewConfig);
+  const viewModified = hasActiveViewModifiers(viewConfig);
+
+  const hasPinRules = viewConfig.pinActiveForwards || viewConfig.pinRunningOrError;
+  const pinnedTunnels = hasPinRules
+    ? sortTunnels(
+        regularTunnels.filter(t => isTunnelPinned(t, viewConfig, runtimeStatus)),
+        viewConfig.sortBy,
+        runtimeStatus
+      )
+    : [];
+  const remainingTunnels = hasPinRules
+    ? regularTunnels.filter(t => !isTunnelPinned(t, viewConfig, runtimeStatus))
+    : regularTunnels;
+
   const isPortForwardGroup = (name?: string | null) => {
     if (!name) return false;
     const s = name.trim().toLowerCase();
     return s === "端口转发" || s === "port forwarding" || s === "port forward";
   };
 
-  const flatGroups = Array.from(groupsMap.values()).sort((a, b) => {
-    const aIsPF = isPortForwardGroup(a.name) ? 1 : 0;
-    const bIsPF = isPortForwardGroup(b.name) ? 1 : 0;
-    return bIsPF - aIsPF;
-  });
+  // Group remaining tunnels according to groupBy mode
+  let flatGroups: {
+    key: string;
+    name: string;
+    items: Tunnel[];
+  }[] = [];
+  let ungrouped: Tunnel[] = [];
+
+  if (viewConfig.groupBy === "custom") {
+    const groupsMap = new Map<string, {
+      key: string;
+      name: string;
+      items: Tunnel[];
+    }>();
+    groups.forEach(g => {
+      if (!groupsMap.has(g.title)) {
+        groupsMap.set(g.title, {
+          key: g.title,
+          name: g.title,
+          items: []
+        });
+      }
+    });
+    remainingTunnels.forEach(t => {
+      if (t.group) {
+        if (!groupsMap.has(t.group)) {
+          groupsMap.set(t.group, {
+            key: t.group,
+            name: t.group,
+            items: []
+          });
+        }
+        groupsMap.get(t.group)!.items.push(t);
+      } else {
+        ungrouped.push(t);
+      }
+    });
+
+    flatGroups = Array.from(groupsMap.values())
+      .map(g => ({
+        ...g,
+        items: sortTunnels(g.items, viewConfig.sortBy, runtimeStatus),
+      }))
+      .sort((a, b) => {
+        const aIsPF = isPortForwardGroup(a.name) ? 1 : 0;
+        const bIsPF = isPortForwardGroup(b.name) ? 1 : 0;
+        return bIsPF - aIsPF;
+      });
+    ungrouped = sortTunnels(ungrouped, viewConfig.sortBy, runtimeStatus);
+  } else {
+    const smartMap = new Map<string, {
+      key: string;
+      name: string;
+      isSystemGroup: boolean;
+      items: Tunnel[];
+    }>();
+    remainingTunnels.forEach(t => {
+      const desc = getSmartGroupDescriptor(t, viewConfig.groupBy as Exclude<GroupByMode, "custom">, tFunctionWrapper);
+      if (!smartMap.has(desc.key)) {
+        smartMap.set(desc.key, {
+          key: desc.key,
+          name: desc.label,
+          isSystemGroup: Boolean(desc.isSystemGroup),
+          items: [],
+        });
+      }
+      smartMap.get(desc.key)!.items.push(t);
+    });
+
+    flatGroups = Array.from(smartMap.values())
+      .map(g => ({
+        key: g.key,
+        name: g.name,
+        isSystemGroup: g.isSystemGroup,
+        items: sortTunnels(g.items, viewConfig.sortBy, runtimeStatus),
+      }))
+      .sort((a, b) => {
+        if (a.isSystemGroup !== b.isSystemGroup) {
+          return a.isSystemGroup ? 1 : -1;
+        }
+        return a.name.localeCompare(b.name, undefined, {
+          numeric: true,
+          sensitivity: "base",
+        });
+      })
+      .map(({ key, name, items }) => ({ key, name, items }));
+  }
+
+  function tFunctionWrapper(key: string, defaultValue?: string) {
+    return defaultValue ? t(key, defaultValue) : t(key);
+  }
 
   // Calculate live stats
   const connectedCount = Object.values(runtimeStatus).filter(s => s.state?.toLowerCase() === "connected").length;
@@ -258,7 +383,7 @@ export function Sidebar({
     const activeForwards = tunnel.forwards.filter(f => f.is_active);
     const forwardSummary = activeForwards.length > 0 ? activeForwards[0].forward === "dynamic" ? `:${activeForwards[0].port} (SOCKS5)` : `:${activeForwards[0].port} → :${activeForwards[0].remote_port}` : null;
     return <div key={tunnel.id} data-tunnel-id={tunnel.id} onPointerDown={e => {
-      if (e.button !== 0 || tunnel.is_general_config) return;
+      if (!manualReorderAllowed || e.button !== 0 || tunnel.is_general_config) return;
       if (dndListenersRef.current) {
         window.removeEventListener("pointermove", dndListenersRef.current.onMove as any);
         window.removeEventListener("mousemove", dndListenersRef.current.onMove as any);
@@ -399,7 +524,7 @@ export function Sidebar({
       window.addEventListener("pointerup", handleUp as any);
       window.addEventListener("mouseup", handleUp as any);
     }} onMouseDown={e => {
-      if (e.button !== 0 || tunnel.is_general_config) return;
+      if (!manualReorderAllowed || e.button !== 0 || tunnel.is_general_config) return;
       if (dndListenersRef.current) {
         window.removeEventListener("pointermove", dndListenersRef.current.onMove as any);
         window.removeEventListener("mousemove", dndListenersRef.current.onMove as any);
@@ -559,7 +684,7 @@ export function Sidebar({
         y: Math.min(e.clientY, window.innerHeight - 200),
         tunnelId: tunnel.id
       });
-    }} className={cn("group flex items-center justify-between gap-1.5 rounded-lg px-1.5 py-2 text-xs transition-all relative", !tunnel.is_general_config && "cursor-grab active:cursor-grabbing", isSelected ? "bg-primary/10 text-primary dark:bg-primary/15 font-medium border-l-2 border-primary" : "hover:bg-muted/60 text-foreground border-l-2 border-transparent", draggedTunnelId === tunnel.id && "opacity-40")}>
+    }} className={cn("group flex items-center justify-between gap-1.5 rounded-lg px-1.5 py-2 text-xs transition-all relative", !tunnel.is_general_config && (manualReorderAllowed ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"), isSelected ? "bg-primary/10 text-primary dark:bg-primary/15 font-medium border-l-2 border-primary" : "hover:bg-muted/60 text-foreground border-l-2 border-transparent", draggedTunnelId === tunnel.id && "opacity-40")}>
         {dropTarget?.id === tunnel.id && draggedTunnelId !== tunnel.id && <div className={cn("absolute left-0 right-0 h-[2px] bg-primary z-30 pointer-events-none", dropTarget.position === "before" ? "-top-[1px]" : "-bottom-[1px]")}>
             <div className="absolute -left-1 -top-[3px] w-2 h-2 rounded-full bg-primary ring-2 ring-background" />
             <div className="absolute -right-1 -top-[3px] w-2 h-2 rounded-full bg-primary ring-2 ring-background" />
@@ -611,6 +736,38 @@ export function Sidebar({
             <button type="button" onClick={onImportCommand} className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer" title={t("auto_2031")}>
               <Download className="h-3.5 w-3.5" />
             </button>
+
+            <button
+              ref={viewButtonRef}
+              type="button"
+              onClick={() => {
+                if (viewPopoverPos) {
+                  setViewPopoverPos(null);
+                  return;
+                }
+                const rect = viewButtonRef.current?.getBoundingClientRect();
+                if (rect) {
+                  const popoverWidth = 256;
+                  const left = Math.max(8, Math.min(rect.right - popoverWidth, window.innerWidth - popoverWidth - 8));
+                  setViewPopoverPos({
+                    top: rect.bottom + 6,
+                    left,
+                  });
+                }
+              }}
+              className={cn(
+                "relative rounded-md p-1.5 transition-colors cursor-pointer",
+                viewPopoverPos || viewModified
+                  ? "bg-primary/10 text-primary hover:bg-primary/15"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
+              )}
+              title={t("sidebarView.buttonTitle", "分组与排序")}
+            >
+              <ArrowUpDown className="h-3.5 w-3.5" />
+              {viewModified && (
+                <span className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-primary" />
+              )}
+            </button>
             
           </div>
         </div>
@@ -643,17 +800,34 @@ export function Sidebar({
             </div>
           </div>}
 
+        {/* Pinned Tunnels (System Rules) */}
+        {pinnedTunnels.length > 0 && <div className="space-y-1 pt-1">
+            <div onClick={() => toggleGroupCollapse(PINNED_GROUP_KEY)} className="flex items-center justify-between px-2 py-1 text-[11px] font-semibold text-primary/90 hover:text-primary cursor-pointer transition-colors rounded-sm">
+              <div className="flex items-center gap-1.5">
+                <Pin className="h-3.5 w-3.5 text-primary/80" />
+                <span>{t("sidebarView.pinnedGroup", "置顶")}</span>
+              </div>
+              <span className="text-[10px] font-mono opacity-70">
+                {pinnedTunnels.length}
+              </span>
+            </div>
+            {!collapsedGroups[PINNED_GROUP_KEY] && <div className="space-y-1 pl-1">
+                {pinnedTunnels.map(renderTunnelItem)}
+              </div>}
+          </div>}
+
         {/* Grouped Tunnels */}
         {flatGroups.map(group => {
-          const isCollapsed = isPortForwardGroup(group.name) ? false : collapsedGroups[group.name];
+          const collapseKey = `${viewConfig.groupBy}:${group.key}`;
+          const isCollapsed = viewConfig.groupBy === "custom" && isPortForwardGroup(group.name) ? false : collapsedGroups[collapseKey];
           const totalCount = group.items.length;
-          return <div key={group.name} className="space-y-1 pt-1">
-              <div onClick={() => toggleGroupCollapse(group.name)} data-group-name={group.name} className={cn("flex items-center justify-between px-2 py-1 text-[11px] font-semibold text-muted-foreground hover:text-foreground cursor-pointer transition-colors rounded-sm", dropGroup === group.name ? "bg-primary/10 border border-primary/50 text-foreground" : "")}>
-                <div className="flex items-center gap-1.5">
-                  {isCollapsed ? <Folder className="h-3.5 w-3.5 text-primary/70" /> : <FolderOpen className="h-3.5 w-3.5 text-primary/70" />}
-                  <span>{group.name}</span>
+          return <div key={group.key} className="space-y-1 pt-1">
+              <div onClick={() => toggleGroupCollapse(collapseKey)} data-group-name={manualReorderAllowed ? group.name : undefined} className={cn("flex items-center justify-between px-2 py-1 text-[11px] font-semibold text-muted-foreground hover:text-foreground cursor-pointer transition-colors rounded-sm", dropGroup === group.name ? "bg-primary/10 border border-primary/50 text-foreground" : "")}>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  {isCollapsed ? <Folder className="h-3.5 w-3.5 shrink-0 text-primary/70" /> : <FolderOpen className="h-3.5 w-3.5 shrink-0 text-primary/70" />}
+                  <span className="truncate">{group.name}</span>
                 </div>
-                <span className="text-[10px] font-mono opacity-60">
+                <span className="text-[10px] font-mono opacity-60 shrink-0 ml-1">
                   {totalCount}
                 </span>
               </div>
@@ -675,10 +849,10 @@ export function Sidebar({
       {/* Bottom Action Bar */}
       <div className="flex items-center justify-between border-t border-border/70 px-3 py-2 text-muted-foreground bg-muted/20">
         <div className="flex items-center gap-1">
-          <button type="button" disabled={!selectedId} onClick={() => selectedId && onMoveTunnel(selectedId, "up")} className="rounded-md p-1 hover:bg-muted hover:text-foreground transition-colors disabled:opacity-30 cursor-pointer" title={t("auto_2038")}>
+          <button type="button" disabled={!selectedId || !manualReorderAllowed} onClick={() => selectedId && manualReorderAllowed && onMoveTunnel(selectedId, "up")} className="rounded-md p-1 hover:bg-muted hover:text-foreground transition-colors disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer" title={!manualReorderAllowed ? t("sidebarView.manualOrderOnlyHint", "智能分组或自动排序下已禁用排序修改，切回「默认分组 + 手动顺序」可调整配置顺序") : t("auto_2038")}>
             <ArrowUp className="h-3.5 w-3.5" />
           </button>
-          <button type="button" disabled={!selectedId} onClick={() => selectedId && onMoveTunnel(selectedId, "down")} className="rounded-md p-1 hover:bg-muted hover:text-foreground transition-colors disabled:opacity-30 cursor-pointer" title={t("auto_2039")}>
+          <button type="button" disabled={!selectedId || !manualReorderAllowed} onClick={() => selectedId && manualReorderAllowed && onMoveTunnel(selectedId, "down")} className="rounded-md p-1 hover:bg-muted hover:text-foreground transition-colors disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer" title={!manualReorderAllowed ? t("sidebarView.manualOrderOnlyHint", "智能分组或自动排序下已禁用排序修改，切回「默认分组 + 手动顺序」可调整配置顺序") : t("auto_2039")}>
             <ArrowDown className="h-3.5 w-3.5" />
           </button>
           <button type="button" disabled={!selectedId} onClick={() => selectedId && onDuplicateTunnel(selectedId)} className="rounded-md p-1 hover:bg-muted hover:text-foreground transition-colors disabled:opacity-30 cursor-pointer" title={t("auto_2040")}>
@@ -701,10 +875,10 @@ export function Sidebar({
         </div>}
 
       {/* Right-click Context Menu */}
-      {contextMenu && <div style={{
+      {contextMenu && createPortal(<div style={{
       top: contextMenu.y,
       left: contextMenu.x
-    }} className="fixed z-50 w-44 rounded-lg border border-border/80 bg-popover/95 p-1 shadow-xl backdrop-blur-md text-xs space-y-0.5 animate-in fade-in-50 zoom-in-95 duration-75 select-none" onClick={e => e.stopPropagation()}>
+    }} className="fixed z-50 w-44 rounded-lg border border-border/80 bg-popover p-1 shadow-xl text-xs space-y-0.5 animate-in fade-in-50 zoom-in-95 duration-75 select-none" onClick={e => e.stopPropagation()}>
           <button type="button" onClick={() => {
         onDuplicateTunnel(contextMenu.tunnelId);
         setContextMenu(null);
@@ -713,18 +887,20 @@ export function Sidebar({
             <span>{t("auto_2044")}</span>
           </button>
 
-          <button type="button" onClick={() => {
+          <button type="button" disabled={!manualReorderAllowed} onClick={() => {
+        if (!manualReorderAllowed) return;
         onMoveTunnel(contextMenu.tunnelId, "up");
         setContextMenu(null);
-      }} className="flex w-full items-center gap-2 px-2.5 py-1.5 rounded text-foreground hover:bg-muted/80 cursor-pointer">
+      }} className="flex w-full items-center gap-2 px-2.5 py-1.5 rounded text-foreground hover:bg-muted/80 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer" title={!manualReorderAllowed ? t("sidebarView.manualOrderOnlyHint", "智能分组或自动排序下已禁用排序修改，切回「默认分组 + 手动顺序」可调整配置顺序") : undefined}>
             <ArrowUp className="h-3.5 w-3.5 text-muted-foreground" />
             <span>{t("auto_2045")}</span>
           </button>
 
-          <button type="button" onClick={() => {
+          <button type="button" disabled={!manualReorderAllowed} onClick={() => {
+        if (!manualReorderAllowed) return;
         onMoveTunnel(contextMenu.tunnelId, "down");
         setContextMenu(null);
-      }} className="flex w-full items-center gap-2 px-2.5 py-1.5 rounded text-foreground hover:bg-muted/80 cursor-pointer">
+      }} className="flex w-full items-center gap-2 px-2.5 py-1.5 rounded text-foreground hover:bg-muted/80 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer" title={!manualReorderAllowed ? t("sidebarView.manualOrderOnlyHint", "智能分组或自动排序下已禁用排序修改，切回「默认分组 + 手动顺序」可调整配置顺序") : undefined}>
             <ArrowDown className="h-3.5 w-3.5 text-muted-foreground" />
             <span>{t("auto_2046")}</span>
           </button>
@@ -739,6 +915,130 @@ export function Sidebar({
             <Trash2 className="h-3.5 w-3.5 text-destructive" />
             <span>{t("auto_2047")}</span>
           </button>
-        </div>}
+        </div>, document.body)}
+      {/* View Group & Sort Popover */}
+      {viewPopoverPos && createPortal(<div
+          ref={viewPopoverRef}
+          style={{
+            top: viewPopoverPos.top,
+            left: viewPopoverPos.left
+          }}
+          className="fixed z-50 w-64 rounded-xl border border-border/80 bg-popover p-2.5 shadow-xl text-xs space-y-2.5 animate-in fade-in-50 zoom-in-95 duration-75 select-none"
+          onClick={e => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-between px-1">
+            <span className="font-semibold text-[11px] text-foreground">
+              {t("sidebarView.title", "分组与排序")}
+            </span>
+            {viewModified && (
+              <button
+                type="button"
+                onClick={() => updateViewConfig(() => ({ ...DEFAULT_SIDEBAR_VIEW_CONFIG }))}
+                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+              >
+                <RotateCcw className="h-3 w-3" />
+                <span>{t("sidebarView.reset", "重置")}</span>
+              </button>
+            )}
+          </div>
+
+          {/* Group By */}
+          <div className="space-y-1">
+            <div className="px-1 text-[10px] font-medium text-muted-foreground uppercase tracking-wider">
+              {t("sidebarView.groupByLabel", "分组方式")}
+            </div>
+            <div className="space-y-0.5">
+              {([
+                ["custom", t("sidebarView.groupBy.custom", "默认（自定义分组）")],
+                ["ssh_key", t("sidebarView.groupBy.sshKey", "按 SSH Key")],
+                ["root_domain", t("sidebarView.groupBy.rootDomain", "按 Root Domain")],
+                ["proxy_jump", t("sidebarView.groupBy.proxyJump", "按跳板机 (ProxyJump)")],
+                ["forward_type", t("sidebarView.groupBy.forwardType", "按转发类型 (-D/-L/-R)")],
+              ] as [GroupByMode, string][]).map(([mode, label]) => {
+                const active = viewConfig.groupBy === mode;
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => updateViewConfig(prev => ({ ...prev, groupBy: mode }))}
+                    className={cn(
+                      "flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left transition-colors cursor-pointer",
+                      active ? "bg-primary/10 text-primary font-medium" : "text-foreground hover:bg-muted/80"
+                    )}
+                  >
+                    <span className="truncate">{label}</span>
+                    {active && <Check className="h-3.5 w-3.5 shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="border-t border-border/50" />
+
+          {/* Sort By */}
+          <div className="space-y-1">
+            <div className="px-1 text-[10px] font-medium text-muted-foreground uppercase tracking-wider">
+              {t("sidebarView.sortByLabel", "组内排序")}
+            </div>
+            <div className="space-y-0.5">
+              {([
+                ["manual", t("sidebarView.sortBy.manual", "手动顺序")],
+                ["name_asc", t("sidebarView.sortBy.nameAsc", "名称 A→Z")],
+                ["local_port_asc", t("sidebarView.sortBy.localPortAsc", "本地端口升序")],
+                ["status_priority", t("sidebarView.sortBy.statusPriority", "运行状态优先")],
+              ] as [SortByMode, string][]).map(([mode, label]) => {
+                const active = viewConfig.sortBy === mode;
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => updateViewConfig(prev => ({ ...prev, sortBy: mode }))}
+                    className={cn(
+                      "flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left transition-colors cursor-pointer",
+                      active ? "bg-primary/10 text-primary font-medium" : "text-foreground hover:bg-muted/80"
+                    )}
+                  >
+                    <span className="truncate">{label}</span>
+                    {active && <Check className="h-3.5 w-3.5 shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="border-t border-border/50" />
+
+          {/* System Pin Rules */}
+          <div className="space-y-1">
+            <div className="px-1 text-[10px] font-medium text-muted-foreground uppercase tracking-wider">
+              {t("sidebarView.pinRulesLabel", "系统置顶规则")}
+            </div>
+            <label className="flex items-center justify-between rounded-md px-2 py-1.5 hover:bg-muted/80 cursor-pointer">
+              <span className="text-foreground">{t("sidebarView.pinActiveForwards", "已开启端口转发置顶")}</span>
+              <input
+                type="checkbox"
+                checked={viewConfig.pinActiveForwards}
+                onChange={e => updateViewConfig(prev => ({ ...prev, pinActiveForwards: e.target.checked }))}
+                className="h-3.5 w-3.5 accent-primary rounded cursor-pointer"
+              />
+            </label>
+            <label className="flex items-center justify-between rounded-md px-2 py-1.5 hover:bg-muted/80 cursor-pointer">
+              <span className="text-foreground">{t("sidebarView.pinRunningOrError", "运行中 / 异常置顶")}</span>
+              <input
+                type="checkbox"
+                checked={viewConfig.pinRunningOrError}
+                onChange={e => updateViewConfig(prev => ({ ...prev, pinRunningOrError: e.target.checked }))}
+                className="h-3.5 w-3.5 accent-primary rounded cursor-pointer"
+              />
+            </label>
+          </div>
+
+          {!manualReorderAllowed && (
+            <div className="rounded-md bg-muted/60 px-2 py-1.5 text-[10px] leading-relaxed text-muted-foreground">
+              {t("sidebarView.manualOrderOnlyHint", "智能分组或自动排序下已禁用拖拽与上下移动，切回「默认分组 + 手动顺序」可调整配置顺序")}
+            </div>
+          )}
+        </div>, document.body)}
     </aside>;
 }

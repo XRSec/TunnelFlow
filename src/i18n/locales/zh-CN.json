@@ -395,5 +395,56 @@
     "default": "默认 ({{val}})",
     "globalDefaultPlaceholder": "全局: {{val}}",
     "defaultPlaceholder": "默认: {{val}}"
+  },
+  "sidebarView": {
+    "buttonTitle": "分组与排序",
+    "title": "分组与排序",
+    "reset": "重置",
+    "pinnedGroup": "置顶",
+    "groupByLabel": "分组方式",
+    "sortByLabel": "组内排序",
+    "pinRulesLabel": "系统置顶规则",
+    "pinActiveForwards": "已开启端口转发置顶",
+    "pinRunningOrError": "运行中 / 异常置顶",
+    "manualOrderOnlyHint": "智能分组或自动排序下已禁用拖拽与上下移动，切回「默认分组 + 手动顺序」可调整配置顺序",
+    "groupBy": {
+      "custom": "默认（自定义分组）",
+      "sshKey": "按 SSH Key",
+      "rootDomain": "按 Root Domain",
+      "proxyJump": "按跳板机 (ProxyJump)",
+      "forwardType": "按转发类型 (-D/-L/-R)"
+    },
+    "sortBy": {
+      "manual": "手动顺序",
+      "nameAsc": "名称 A→Z",
+      "localPortAsc": "本地端口升序",
+      "statusPriority": "运行状态优先"
+    },
+    "groups": {
+      "defaultKey": "继承默认密钥 (Host *)",
+      "ipDirect": "IP 直连",
+      "hostAlias": "Host 别名",
+      "direct": "直连",
+      "hostOnly": "纯主机",
+      "forwardDynamic": "SOCKS5 (-D)",
+      "forwardLocal": "本地转发 (-L)",
+      "forwardRemote": "远程转发 (-R)"
+    }
+  },
+  "titleBar": {
+    "expandSidebar": "展开侧边栏",
+    "collapseSidebar": "收起侧边栏",
+    "sshKeys": "SSH 密钥管理",
+    "about": "关于 TunnelFlow",
+    "muteSound": "静音提示音",
+    "enableSound": "开启提示音",
+    "toggleSound": "切换提示音",
+    "switchToLight": "切换为明亮模式",
+    "switchToDark": "切换为暗色模式",
+    "toggleTheme": "切换主题",
+    "minimize": "最小化",
+    "maximize": "最大化",
+    "restore": "还原",
+    "close": "关闭"
   }
 }

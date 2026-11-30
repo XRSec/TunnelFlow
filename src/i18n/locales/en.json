@@ -395,5 +395,56 @@
     "default": "Default ({{val}})",
     "globalDefaultPlaceholder": "Global: {{val}}",
     "defaultPlaceholder": "Default: {{val}}"
+  },
+  "sidebarView": {
+    "buttonTitle": "Group & Sort",
+    "title": "Group & Sort",
+    "reset": "Reset",
+    "pinnedGroup": "Pinned",
+    "groupByLabel": "Group By",
+    "sortByLabel": "Sort By",
+    "pinRulesLabel": "System Pin Rules",
+    "pinActiveForwards": "Pin Active Port Forwards",
+    "pinRunningOrError": "Pin Running / Error",
+    "manualOrderOnlyHint": "Drag & move are disabled in smart group or auto-sort views. Switch back to Default + Manual Order to reorder ~/.ssh/config.",
+    "groupBy": {
+      "custom": "Default (Custom Groups)",
+      "sshKey": "By SSH Key",
+      "rootDomain": "By Root Domain",
+      "proxyJump": "By ProxyJump",
+      "forwardType": "By Forward Type (-D/-L/-R)"
+    },
+    "sortBy": {
+      "manual": "Manual Order",
+      "nameAsc": "Name A→Z",
+      "localPortAsc": "Local Port Asc",
+      "statusPriority": "Status Priority"
+    },
+    "groups": {
+      "defaultKey": "Default Key (Host *)",
+      "ipDirect": "Direct IP",
+      "hostAlias": "Host Alias",
+      "direct": "Direct",
+      "hostOnly": "Host Only",
+      "forwardDynamic": "SOCKS5 (-D)",
+      "forwardLocal": "Local Forward (-L)",
+      "forwardRemote": "Remote Forward (-R)"
+    }
+  },
+  "titleBar": {
+    "expandSidebar": "Expand Sidebar",
+    "collapseSidebar": "Collapse Sidebar",
+    "sshKeys": "SSH Key Management",
+    "about": "About TunnelFlow",
+    "muteSound": "Mute Sound",
+    "enableSound": "Enable Sound",
+    "toggleSound": "Toggle Sound",
+    "switchToLight": "Switch to Light Mode",
+    "switchToDark": "Switch to Dark Mode",
+    "toggleTheme": "Toggle Theme",
+    "minimize": "Minimize",
+    "maximize": "Maximize",
+    "restore": "Restore",
+    "close": "Close"
   }
 }

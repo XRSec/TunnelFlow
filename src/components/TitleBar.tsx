@@ -54,10 +54,10 @@ export function TitleBar({
   return <header data-tauri-drag-region onMouseDown={handleWindowDragOrMaximize} onDoubleClick={handleWindowDoubleClick} className={cn("flex h-10 w-full shrink-0 items-center justify-between border-b border-border/70 bg-card/85 backdrop-blur-md select-none transition-colors z-50", isMacOS ? "pl-[78px] pr-2.5" : "pl-3.5 pr-0")}>
       {/* Left Slot: App Brand & Version */}
       <div data-tauri-drag-region className="flex items-center gap-2 min-w-0">
-        {onToggleSidebar && <button type="button" data-no-drag onClick={onToggleSidebar} className="drag-exclude inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer" title={isSidebarCollapsed ? t("auto_2000") : t("auto_2001")} aria-label={isSidebarCollapsed ? t("auto_2002") : t("auto_2003")}>
+        {onToggleSidebar && <button type="button" data-no-drag onClick={onToggleSidebar} className="drag-exclude inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer" title={isSidebarCollapsed ? t("titleBar.expandSidebar", "展开侧边栏") : t("titleBar.collapseSidebar", "收起侧边栏")} aria-label={isSidebarCollapsed ? t("titleBar.expandSidebar", "展开侧边栏") : t("titleBar.collapseSidebar", "收起侧边栏")}>
             <PanelLeft className="h-3.5 w-3.5" />
           </button>}
-        <button type="button" data-no-drag onClick={onOpenAboutModal} className={cn("flex items-center gap-2 px-1 py-0.5 -ml-1 select-none drag-exclude rounded-md transition-colors", onOpenAboutModal && "cursor-pointer hover:bg-muted/60 active:scale-95")} title="关于 TunnelFlow">
+        <button type="button" data-no-drag onClick={onOpenAboutModal} className={cn("flex items-center gap-2 px-1 py-0.5 -ml-1 select-none drag-exclude rounded-md transition-colors", onOpenAboutModal && "cursor-pointer hover:bg-muted/60 active:scale-95")} title={t("titleBar.about", "关于 TunnelFlow")}>
           <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground shadow-xs font-bold text-[10px]">TF</div>
           <span className="font-semibold text-xs tracking-tight text-foreground truncate">TunnelFlow</span>
           <span className="rounded-full bg-muted/80 px-1.5 py-0.5 text-[9px] font-mono text-muted-foreground border border-border/50">v{appVersion}</span>
@@ -111,34 +111,34 @@ export function TitleBar({
 
 
 
-          {windowMode !== "mini" && onOpenKeysModal && <button type="button" data-no-drag onClick={onOpenKeysModal} className="drag-exclude inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer" title={t("auto_2010")} aria-label={t("auto_2011")}>
+          {windowMode !== "mini" && onOpenKeysModal && <button type="button" data-no-drag onClick={onOpenKeysModal} className="drag-exclude inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer" title={t("titleBar.sshKeys", "SSH 密钥管理")} aria-label={t("titleBar.sshKeys", "SSH 密钥管理")}>
               <Shield className="h-3.5 w-3.5" />
             </button>}
 
-          
-          
 
-          <button type="button" data-no-drag onClick={onOpenAboutModal} className="drag-exclude inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer" title={t("auto_2012")} aria-label={t("auto_2013")}>
+
+
+          <button type="button" data-no-drag onClick={onOpenAboutModal} className="drag-exclude inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer" title={t("titleBar.about", "关于 TunnelFlow")} aria-label={t("titleBar.about", "关于 TunnelFlow")}>
             <Info className="h-3.5 w-3.5" />
           </button>
-          <button type="button" data-no-drag onClick={toggleSound} className="drag-exclude inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer" title={soundEnabled ? t("auto_2014") : t("auto_2015")} aria-label={t("auto_2016")}>
+          <button type="button" data-no-drag onClick={toggleSound} className="drag-exclude inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer" title={soundEnabled ? t("titleBar.muteSound", "静音提示音") : t("titleBar.enableSound", "开启提示音")} aria-label={t("titleBar.toggleSound", "切换提示音")}>
             {soundEnabled ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
           </button>
 
-          <button type="button" data-no-drag onClick={onToggleTheme} className="drag-exclude inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer" title={theme === "dark" ? t("auto_2017") : t("auto_2018")} aria-label={t("auto_2019")}>
+          <button type="button" data-no-drag onClick={onToggleTheme} className="drag-exclude inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer" title={theme === "dark" ? t("titleBar.switchToLight", "切换为明亮模式") : t("titleBar.switchToDark", "切换为暗色模式")} aria-label={t("titleBar.toggleTheme", "切换主题")}>
             {theme === "dark" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
           </button>
         </div>
 
         {/* Windows / Linux Native Window Controls */}
         {showWindowsControls && <div className="flex items-center h-full border-l border-border/50 ml-1">
-            <button type="button" data-no-drag onClick={minimizeWindow} className="drag-exclude inline-flex h-full w-10 items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer" title={t("auto_2020")} aria-label={t("auto_2021")}>
+            <button type="button" data-no-drag onClick={minimizeWindow} className="drag-exclude inline-flex h-full w-10 items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer" title={t("titleBar.minimize", "最小化")} aria-label={t("titleBar.minimize", "最小化")}>
               <Minus className="h-3.5 w-3.5" />
             </button>
-            <button type="button" data-no-drag onClick={toggleWindowMaximize} className="drag-exclude inline-flex h-full w-10 items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer" title={isMaximized ? t("auto_2022") : t("auto_2023")} aria-label={isMaximized ? t("auto_2024") : t("auto_2025")}>
+            <button type="button" data-no-drag onClick={toggleWindowMaximize} className="drag-exclude inline-flex h-full w-10 items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer" title={isMaximized ? t("titleBar.restore", "还原") : t("titleBar.maximize", "最大化")} aria-label={isMaximized ? t("titleBar.restore", "还原") : t("titleBar.maximize", "最大化")}>
               {isMaximized ? <Copy className="h-3 w-3" /> : <Square className="h-3 w-3" />}
             </button>
-            <button type="button" data-no-drag onClick={closeWindow} className="drag-exclude inline-flex h-full w-11 items-center justify-center text-muted-foreground hover:bg-red-600 hover:text-white transition-colors cursor-pointer" title={t("auto_2026")} aria-label={t("auto_2027")}>
+            <button type="button" data-no-drag onClick={closeWindow} className="drag-exclude inline-flex h-full w-11 items-center justify-center text-muted-foreground hover:bg-red-600 hover:text-white transition-colors cursor-pointer" title={t("titleBar.close", "关闭")} aria-label={t("titleBar.close", "关闭")}>
               <X className="h-4 w-4" />
             </button>
           </div>}
