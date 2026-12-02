@@ -81,7 +81,7 @@ fn probe_local_ports(addrs: &[SocketAddr]) -> bool {
         .all(|addr| TcpStream::connect_timeout(addr, PORT_PROBE_TIMEOUT).is_ok())
 }
 
-const MAX_RECONNECT_ATTEMPTS: u32 = 3;
+const MAX_RECONNECT_ATTEMPTS: u32 = 5;
 const STABLE_CONNECTION_THRESHOLD: Duration = Duration::from_secs(4);
 
 #[derive(Clone, Debug)]
@@ -101,10 +101,11 @@ fn format_reconnect_exhausted_error(base_err: &str) -> String {
 /// Strictly increasing reconnect backoff in seconds for attempts 1..=MAX_RECONNECT_ATTEMPTS.
 fn reconnect_backoff_secs(attempt: u32) -> u64 {
     match attempt {
-        0 | 1 => 2,
-        2 => 5,
-        3 => 10,
-        _ => 15,
+        0 | 1 => 10,
+        2 => 30,
+        3 => 60,
+        4 => 180,
+        _ => 300,
     }
 }
 
@@ -934,12 +935,17 @@ mod tests {
 
     #[test]
     fn reconnect_constants_and_messages_match_expected_limit() {
-        assert_eq!(MAX_RECONNECT_ATTEMPTS, 3);
+        assert_eq!(MAX_RECONNECT_ATTEMPTS, 5);
         let d1 = reconnect_backoff_secs(1);
         let d2 = reconnect_backoff_secs(2);
         let d3 = reconnect_backoff_secs(3);
-        assert!(d1 < d2 && d2 < d3, "backoff must be strictly increasing: {d1}, {d2}, {d3}");
-        assert_eq!((d1, d2, d3), (2, 5, 10));
+        let d4 = reconnect_backoff_secs(4);
+        let d5 = reconnect_backoff_secs(5);
+        assert!(
+            d1 < d2 && d2 < d3 && d3 < d4 && d4 < d5,
+            "backoff must be strictly increasing: {d1}, {d2}, {d3}, {d4}, {d5}"
+        );
+        assert_eq!((d1, d2, d3, d4, d5), (10, 30, 60, 180, 300));
 
         let state = ReconnectState {
             attempts: 2,
@@ -948,11 +954,11 @@ mod tests {
         };
         assert_eq!(
             format_reconnecting_message(&state),
-            "主机不可达 (正在自动重连第 2/3 次...)"
+            "主机不可达 (正在自动重连第 2/5 次...)"
         );
         assert_eq!(
             format_reconnect_exhausted_error("主机不可达"),
-            "主机不可达 (已重试 3 次均失败，已停止重连)"
+            "主机不可达 (已重试 5 次均失败，已停止重连)"
         );
     }
 
